@@ -24,6 +24,16 @@ def main():
     drives = svc.drives().list(pageSize=100).execute().get("drives", [])
     hub = [d for d in drives if d["name"].strip().lower() == drive_name.strip().lower()]
     print(f"shared drives visible: {len(drives)}; '{drive_name}' visible: {bool(hub)}")
+    print("visible shared drive names:", [d["name"] for d in drives])
+
+    def where(f):
+        if f.get("driveId"):
+            try:
+                return "shared drive '" + svc.drives().get(driveId=f["driveId"]).execute().get("name", "?") + "'"
+            except Exception as e:  # noqa: BLE001
+                return f"shared drive (name hidden: {type(e).__name__})"
+        doms = sorted({o.get("emailAddress", "?").split("@")[-1] for o in f.get("owners", [])})
+        return "My Drive owned by @" + ",".join(doms)
 
     def children(fid, drive_id=None):
         out, tok = [], None
@@ -46,8 +56,10 @@ def main():
                 return m[0], hub[0]["id"]
         safe = name.replace("'", "\\'")
         r = svc.files().list(q=f"name contains '{safe}' and mimeType='{FOLDER}' and trashed=false",
-                             corpora="allDrives", fields="files(id,name,driveId)", **KW).execute()
+                             corpora="allDrives", fields="files(id,name,driveId,owners(emailAddress),parents)", **KW).execute()
         m = r.get("files", [])
+        for f in m:
+            print(f"[{name}]   match: {where(f)}; files directly inside: {len(children(f['id'], f.get('driveId')))}")
         shared = [f for f in m if f.get("driveId")]
         print(f"[{name}] name matches: {len(m)} ({len(shared)} in a shared drive, {len(m) - len(shared)} in My Drive)")
         m = shared or m
