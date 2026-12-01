@@ -208,3 +208,9 @@ All components implement a consistent error handling pattern:
   When she does: find the source folder/drive id, add `"awsna-accreditation":[...]` to `FOLDERS_OVERRIDE` (keep the
   renewal entry), run `gh workflow run weekly-upload.yml -f collection=awsna-accreditation`, and expect roughly the
   same document count as the copy before trusting it.
+- **Access confirmed 2026-11-30** (item #5254, run 46542190541, `access-test.yml` + `access_test.py`, read-only, logs counts
+  only because the repo is public): the service account is a member of shared drive **"A1. HUB [AWSNA Resource Libraries]"**
+  (note the period) and reads "3. Accreditation Process" (top level, 49 files) and its Institute folders. School Workspace
+  and Team Workspace are not in that drive: the readable sources are AWSNA-owned My Drive folders (under "Material for the
+  Workspace" / "School Workspace"), several same-named copies exist, so pick ids by owner and parent before setting
+  `FOLDERS_OVERRIDE` for `awsna-accreditation`. FOLDERS_OVERRIDE not changed yet.
