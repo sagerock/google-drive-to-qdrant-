@@ -48,6 +48,15 @@ def main():
         r = svc.files().list(q=f"name contains '{safe}' and mimeType='{FOLDER}' and trashed=false",
                              corpora="allDrives", fields="files(id,name,driveId)", **KW).execute()
         m = r.get("files", [])
+        shared = [f for f in m if f.get("driveId")]
+        print(f"[{name}] name matches: {len(m)} ({len(shared)} in a shared drive, {len(m) - len(shared)} in My Drive)")
+        m = shared or m
+        if m and m[0].get("driveId"):
+            try:
+                dn = svc.drives().get(driveId=m[0]["driveId"]).execute().get("name")
+                print(f"[{name}] using match in shared drive; drive name readable: {dn == drive_name}")
+            except Exception as e:  # noqa: BLE001
+                print(f"[{name}] using match in a shared drive (drive name not readable: {type(e).__name__})")
         return (m[0], m[0].get("driveId")) if m else (None, None)
 
     def try_open(f):
