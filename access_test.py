@@ -85,13 +85,7 @@ def main():
             _, done = dl.next_chunk()
         return len(buf.getvalue())
 
-    ok_all = True
-    for name in targets:
-        folder, did = find_target(name)
-        if not folder:
-            print(f"[{name}] NOT FOUND / no access")
-            ok_all = False
-            continue
+    def check(label, folder, did):
         files, queue, opened, nfold = [], [folder["id"]], None, 0
         while queue and len(files) < 3000:
             for c in children(queue.pop(0), did):
@@ -103,14 +97,37 @@ def main():
             try:
                 n = try_open(f)
             except Exception as e:  # noqa: BLE001
-                print(f"[{name}] open failed: {type(e).__name__}")
+                print(f"{label} open failed: {type(e).__name__}")
                 continue
             if n:
                 opened = (f["mimeType"].split(".")[-1].split("/")[-1], n)
                 break
-        print(f"[{name}] files: {len(files)} in {nfold} subfolders; opened one: "
+        pname = "?"
+        try:
+            par = (folder.get("parents") or [None])[0]
+            if par:
+                pname = svc.files().get(fileId=par, fields="name", supportsAllDrives=True).execute()["name"]
+        except Exception as e:  # noqa: BLE001
+            pname = f"(hidden: {type(e).__name__})"
+        print(f"{label} parent folder: {pname}; files: {len(files)} in {nfold} subfolders; opened one: "
               f"{'yes (' + opened[0] + ', ' + str(opened[1]) + ' bytes)' if opened else 'NO'}")
-        ok_all = ok_all and bool(files) and bool(opened)
+        return bool(files) and bool(opened)
+
+    ok_all = True
+    for name in targets:
+        safe = name.replace("'", "\\'")
+        r = svc.files().list(q=f"name contains '{safe}' and mimeType='{FOLDER}' and trashed=false",
+                             corpora="allDrives", fields="files(id,name,driveId,owners(emailAddress),parents)",
+                             **KW).execute()
+        any_ok = False
+        for i, f in enumerate(r.get("files", [])):
+            w = where(f)
+            if "sagerock.com" in w:
+                print(f"[{name} #{i}] {w}: SageRock copy, skipped")
+                continue
+            any_ok = check(f"[{name} #{i}] {w};", f, f.get("driveId")) or any_ok
+        print(f"[{name}] AWSNA-owned source readable: {any_ok}")
+        ok_all = ok_all and any_ok
     print("RESULT:", "ALL OK" if ok_all else "SOME FAILED")
 
 
