@@ -1,0 +1,32 @@
+name: Drive access test (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      drive:
+        description: 'Shared drive name'
+        required: true
+      targets:
+        description: 'Folder names to check, separated by |'
+        required: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+    - run: pip install google-api-python-client google-auth
+    - name: Credentials
+      env:
+        CREDS: ${{ secrets.GOOGLE_DRIVE_CREDENTIALS }}
+      run: mkdir -p credentials && printf '%s' "$CREDS" > credentials/service-account.json
+    - name: Check access (counts only; logs are public)
+      env:
+        DRIVE: ${{ inputs.drive }}
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        IFS='|' read -ra T <<< "$TARGETS"
+        python access_test.py "$DRIVE" "${T[@]}"

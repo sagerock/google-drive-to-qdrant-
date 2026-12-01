@@ -1,0 +1,97 @@
+"""Read-only access check for the Drive service account.
+
+Logs only counts and pass/fail (this repo and its Actions logs are public):
+no file names, ids or content. Usage: python access_test.py "<drive name>" "<target>" ...
+"""
+import io
+import sys
+
+from google.oauth2 import service_account
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseDownload
+
+KW = dict(supportsAllDrives=True, includeItemsFromAllDrives=True)
+FOLDER = "application/vnd.google-apps.folder"
+
+
+def main():
+    drive_name, targets = sys.argv[1], sys.argv[2:]
+    creds = service_account.Credentials.from_service_account_file(
+        "./credentials/service-account.json",
+        scopes=["https://www.googleapis.com/auth/drive.readonly"])
+    svc = build("drive", "v3", credentials=creds, cache_discovery=False)
+
+    drives = svc.drives().list(pageSize=100).execute().get("drives", [])
+    hub = [d for d in drives if d["name"].strip().lower() == drive_name.strip().lower()]
+    print(f"shared drives visible: {len(drives)}; '{drive_name}' visible: {bool(hub)}")
+
+    def children(fid, drive_id=None):
+        out, tok = [], None
+        while True:
+            args = dict(q=f"'{fid}' in parents and trashed=false", pageSize=1000,
+                        fields="nextPageToken, files(id,name,mimeType)", pageToken=tok, **KW)
+            if drive_id:
+                args.update(corpora="drive", driveId=drive_id)
+            r = svc.files().list(**args).execute()
+            out += r.get("files", [])
+            tok = r.get("nextPageToken")
+            if not tok:
+                return out
+
+    def find_target(name):
+        if hub:
+            top = children(hub[0]["id"], hub[0]["id"])
+            m = [f for f in top if f["mimeType"] == FOLDER and name.lower() in f["name"].lower()]
+            if m:
+                return m[0], hub[0]["id"]
+        safe = name.replace("'", "\\'")
+        r = svc.files().list(q=f"name contains '{safe}' and mimeType='{FOLDER}' and trashed=false",
+                             corpora="allDrives", fields="files(id,name,driveId)", **KW).execute()
+        m = r.get("files", [])
+        return (m[0], m[0].get("driveId")) if m else (None, None)
+
+    def try_open(f):
+        mt = f["mimeType"]
+        if mt == "application/vnd.google-apps.document":
+            data = svc.files().export(fileId=f["id"], mimeType="text/plain").execute()
+            return len(data)
+        if mt.startswith("application/vnd.google-apps"):
+            return None
+        buf = io.BytesIO()
+        dl = MediaIoBaseDownload(buf, svc.files().get_media(fileId=f["id"], supportsAllDrives=True))
+        done = False
+        while not done:
+            _, done = dl.next_chunk()
+        return len(buf.getvalue())
+
+    ok_all = True
+    for name in targets:
+        folder, did = find_target(name)
+        if not folder:
+            print(f"[{name}] NOT FOUND / no access")
+            ok_all = False
+            continue
+        files, queue, opened, nfold = [], [folder["id"]], None, 0
+        while queue and len(files) < 3000:
+            for c in children(queue.pop(0), did):
+                if c["mimeType"] == FOLDER:
+                    queue.append(c["id"]); nfold += 1
+                else:
+                    files.append(c)
+        for f in sorted(files, key=lambda f: f["mimeType"] != "application/vnd.google-apps.document"):
+            try:
+                n = try_open(f)
+            except Exception as e:  # noqa: BLE001
+                print(f"[{name}] open failed: {type(e).__name__}")
+                continue
+            if n:
+                opened = (f["mimeType"].split(".")[-1].split("/")[-1], n)
+                break
+        print(f"[{name}] files: {len(files)} in {nfold} subfolders; opened one: "
+              f"{'yes (' + opened[0] + ', ' + str(opened[1]) + ' bytes)' if opened else 'NO'}")
+        ok_all = ok_all and bool(files) and bool(opened)
+    print("RESULT:", "ALL OK" if ok_all else "SOME FAILED")
+
+
+if __name__ == "__main__":
+    main()
